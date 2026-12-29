@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Forecast Formigine</title>
+<style>
+  :root { color-scheme: light dark; --background:#e8f0f5; --card:#fff; --text:#16324a; --muted:#5a7184; --cool:#3b82c4; --warm:#e8993a; --tab-background:#edf4f8; --current-background:#e8f6f7; }
+  @media (prefers-color-scheme: dark) {
+    :root { --background:#0f1c28; --card:#182a3a; --text:#e8f0f5; --muted:#9bb0c1; --tab-background:#22394b; --current-background:#203b43; }
+  }
+  body { margin:0; padding:24px 16px; background:var(--background); color:var(--text); font-family:"Segoe UI",system-ui,sans-serif; }
+  main { max-width:480px; margin:auto; background:var(--card); border-radius:22px; padding:24px; box-shadow:0 12px 35px #16324a18; }
+  .eyebrow { margin:0 0 6px; color:var(--muted); font-size:.72rem; font-weight:700; letter-spacing:.12em; }
+  h1 { margin:0; font-size:1.35rem; }
+  .current-card { display:flex; align-items:center; gap:16px; margin:18px 0 22px; padding:14px 18px; border-radius:16px; background:var(--current-background); }
+  .weather-icon { font-size:2.5rem; }
+  .current-label { margin:0; color:var(--muted); font-size:.9rem; }
+  #now { font-size:3.2rem; font-weight:650; line-height:1.1; margin:2px 0 0; }
+  .week-tabs { display:grid; grid-template-columns:1fr 1fr; gap:6px; padding:5px; border-radius:14px; background:var(--tab-background); }
+  .week-tab { margin:0; padding:10px 12px; border-radius:10px; background:transparent; color:var(--muted); }
+  .week-tab[aria-pressed="true"] { background:var(--card); color:var(--text); box-shadow:0 2px 8px #16324a18; }
+  h2 { margin:20px 0 8px; font-size:1rem; }
+  ul { list-style:none; padding:0; margin:0; }
+  li { display:grid; grid-template-columns:80px 44px 1fr 44px; gap:8px; align-items:center; padding:8px 0; }
+  .bar { position:relative; height:8px; }
+  .bar span { position:absolute; top:0; bottom:0; border-radius:4px; background:linear-gradient(90deg,var(--cool),var(--warm)); }
+  button { border:0; font:inherit; font-weight:600; cursor:pointer; transition:transform .15s ease, background .15s ease; }
+  button:hover { transform:translateY(-1px); }
+  button:focus-visible { outline:3px solid var(--warm); outline-offset:2px; }
+  #update { width:100%; margin-top:16px; padding:11px 18px; border-radius:10px; background:var(--cool); color:#fff; }
+  #status { color:var(--muted); font-size:.9rem; }
+</style>
+</head>
+<body>
+<main>
+  <p class="eyebrow">A LITTLE LOCAL FORECAST</p>
+  <h1>Formigine Weather <span aria-hidden="true">☀️</span></h1>
+  <section class="current-card" aria-label="Current weather">
+    <span class="weather-icon" aria-hidden="true">🌤️</span>
+    <div>
+      <p class="current-label">Right now</p>
+      <p id="now">-- °C</p>
+    </div>
+  </section>
+  <nav class="week-tabs" aria-label="Choose a week">
+    <button id="pastWeekButton" class="week-tab" type="button" aria-pressed="true">Past week</button>
+    <button id="nextWeekButton" class="week-tab" type="button" aria-pressed="false">Next week</button>
+  </nav>
+  <h2 id="periodTitle">Past week</h2>
+  <ul id="days"></ul>
+  <button id="update">Refresh</button>
+  <p id="status" role="status"></p>
+</main>
+
+<script>
+const API_URL = "/api/forecast";
+
+const statusElement = document.getElementById("status");
+const daysList = document.getElementById("days");
+const periodTitle = document.getElementById("periodTitle");
+const pastWeekButton = document.getElementById("pastWeekButton");
+const nextWeekButton = document.getElementById("nextWeekButton");
+let forecastData = null;
+let selectedPeriod = "past_week";
+
+function createCell(text) {
+  const el = document.createElement("span");
+  el.textContent = text;
+  return el;
+}
+
+function showWeek(period) {
+  selectedPeriod = period;
+  const isPastWeek = period === "past_week";
+  periodTitle.textContent = isPastWeek ? "Past week" : "Next week";
+  pastWeekButton.setAttribute("aria-pressed", String(isPastWeek));
+  nextWeekButton.setAttribute("aria-pressed", String(!isPastWeek));
+
+  if (!forecastData) return;
+
+  const dailyForecast = forecastData[period];
+  const coldestTemperature = Math.min(...dailyForecast.map(day => day.temperature_2m_min));
+  const temperatureRange = Math.max(...dailyForecast.map(day => day.temperature_2m_max)) - coldestTemperature || 1;
+
+  daysList.replaceChildren(...dailyForecast.map(day => {
+    const min = day.temperature_2m_min;
+    const max = day.temperature_2m_max;
+    const dayLabel = new Date(day.date + "T12:00").toLocaleDateString("en-GB", { weekday: "short", day: "numeric" });
+
+    const bar = createCell("");
+    bar.className = "bar";
+    const range = createCell("");
+    range.style.left = ((min - coldestTemperature) / temperatureRange * 100) + "%";
+    range.style.width = ((max - min) / temperatureRange * 100) + "%";
+    bar.append(range);
+
+    const row = document.createElement("li");
+    row.append(createCell(dayLabel), createCell(min + "°"), bar, createCell(max + "°"));
+    return row;
+  }));
+  statusElement.textContent = isPastWeek ? "Looking back at last week" : "Looking ahead to next week";
+}
+
+async function update() {
+  statusElement.textContent = "Loading...";
+  try {
+    const response = await fetch(API_URL);
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Error " + response.status);
+
+    document.getElementById("now").textContent = data.current.temperature_2m + " °C";
+    forecastData = data;
+    showWeek(selectedPeriod);
+  } catch (error) {
+    statusElement.textContent = "Forecast unavailable. Check your connection and try again. (" + error.message + ")";
+  }
+}
+
+pastWeekButton.addEventListener("click", () => showWeek("past_week"));
+nextWeekButton.addEventListener("click", () => showWeek("next_week"));
+document.getElementById("update").addEventListener("click", update);
+update();
+</script>
+</body>
+</html>
